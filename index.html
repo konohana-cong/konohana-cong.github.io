@@ -1025,6 +1025,12 @@
         <button type="button" id="set-theme-dark" onclick="applyTheme('dark')" class="py-3 rounded-xl text-sm font-bold border transition">ダーク</button>
       </div>
 
+      <div class="text-[11px] font-bold text-slate-500 mb-1.5">区域の境界線</div>
+      <div class="grid grid-cols-2 gap-2 mb-5">
+        <button type="button" id="set-boundary-on" onclick="applyBoundary(true)" class="py-3 rounded-xl text-sm font-bold border transition">表示する</button>
+        <button type="button" id="set-boundary-off" onclick="applyBoundary(false)" class="py-3 rounded-xl text-sm font-bold border transition">表示しない</button>
+      </div>
+
       <div class="text-[11px] font-bold text-slate-500 mb-1.5">地図の種類</div>
       <div class="grid grid-cols-3 gap-2">
         <button type="button" id="set-map-standard" onclick="applyMapType('standard')" class="py-3 rounded-xl text-sm font-bold border transition flex items-center justify-center gap-1.5">
@@ -1500,7 +1506,7 @@
     const CACHE_KEY = 'konohana_mansion_cache_v2';
     const OLD_CACHE_KEYS = ['konohana_mansion_cache_v1'];   // 旧版（リンクURLが入っていた）は削除する
     const PWHASH_KEY = 'konohana_pw_hash_v1';
-    const APP_VERSION = '2026.11.11-1';                 // 画面を更新したら、この番号も変える（古い画面の検出に使う）
+    const APP_VERSION = '2026.12.03-1';                 // 画面を更新したら、この番号も変える（古い画面の検出に使う）
     // オフライン対応：地図の画像とアプリ本体を、端末に保存する（HTTPSで開いたときだけ）
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* 登録できなくても、アプリは通常どおり使えます */ }); });
@@ -1700,6 +1706,7 @@
         const def = TILE_DEFS[type];
         baseLayer = L.tileLayer(def.url, def.options).addTo(map);
         baseLayer.bringToBack();
+        refreshBoundary();
 
         // CARTOの地図が読み込めないとき（キーが必要な場合など）は、標準の地図に戻す
         if (def.carto) {
@@ -1736,6 +1743,8 @@
       set('set-theme-auto', themeMode === 'auto', 'text-sm');
       set('set-theme-light', themeMode === 'light', 'text-sm');
       set('set-theme-dark', themeMode === 'dark', 'text-sm');
+      set('set-boundary-on', boundaryOn, 'text-sm');
+      set('set-boundary-off', !boundaryOn, 'text-sm');
       set('set-map-standard', mapType === 'standard', 'text-sm');
       set('set-map-pale', mapType === 'pale', 'text-sm');
       set('set-map-photo', mapType === 'photo', 'text-sm');
@@ -3711,6 +3720,35 @@
     }
 
     // ============================================================
+    // 区域の境界線（KMLから取り込んだもの）
+    // ============================================================
+    const BOUNDARY_KEY = 'kk_boundary';
+    const TERRITORY_BOUNDARY = [
+      { name: '此花会衆', points: [[34.635058, 135.380647], [34.65211, 135.423646], [34.656656, 135.427014], [34.664014, 135.441358], [34.673141, 135.448681], [34.677526, 135.462076], [34.68326, 135.480047], [34.68666, 135.482425], [34.693769, 135.475244], [34.698602, 135.469651], [34.702693, 135.465954], [34.693307, 135.448035], [34.661944, 135.360704]] }
+    ];
+    let boundaryOn = storageGet(BOUNDARY_KEY) !== 'off';
+    let boundaryLayer = null;
+    function boundaryStyle() {
+      // 航空写真では、線が埋もれないように明るい色にする
+      const photo = mapType === 'photo';
+      return { color: photo ? '#ffe14d' : '#0e7a6d', weight: photo ? 3.5 : 3, opacity: .95, dashArray: '9 7', fillColor: photo ? '#ffe14d' : '#13685e', fillOpacity: photo ? .05 : .06, interactive: false };
+    }
+    function refreshBoundary() {
+      if (!map) return;
+      try {
+        if (boundaryLayer) { map.removeLayer(boundaryLayer); boundaryLayer = null; }
+        if (!boundaryOn) return;
+        boundaryLayer = L.layerGroup(TERRITORY_BOUNDARY.map(b => L.polygon(b.points, boundaryStyle()))).addTo(map);
+      } catch (e) { /* 境界線が描けなくても、地図は使える */ }
+    }
+    function applyBoundary(on) {
+      boundaryOn = !!on;
+      storageSet(BOUNDARY_KEY, boundaryOn ? 'on' : 'off');
+      refreshBoundary();
+      updateSettingsUI();
+    }
+
+    // ============================================================
     // 地図
     // ============================================================
 
@@ -3729,6 +3767,7 @@
       applyMapType(mapType);
       L.control.zoom({ position: 'bottomright' }).addTo(map);
 
+      refreshBoundary();
       markersLayer = createMarkersLayer().addTo(map);
 
       map.on('click', () => { closeDetailSheet(); setHdrHidden(false); });
